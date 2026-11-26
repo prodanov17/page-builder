@@ -1,13 +1,12 @@
 import React from 'react';
 import { Square, Image as ImageIcon, Type, Box, FormInput, MousePointerClick } from 'lucide-react';
-import type { ComponentType } from '@/types/builder';
+import type { ComponentProps, ComponentType } from '@/types/builder';
 
 export interface PaletteItem {
     type: ComponentType;
     label: string;
     icon: React.ReactElement;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    defaultProps?: { [key: string]: any };
+    defaultProps?: ComponentProps;
 }
 
 // A single flat array for a horizontal layout

@@ -1,6 +1,6 @@
 // src/renderer/CanvasRenderer.jsx
 import { componentMap } from '../builder-elements/componentMap';
-import type { AlignSelfType, Component, ComponentType, PropsType } from '@/types/builder';
+import type { AlignSelfType, Component } from '@/types/builder';
 
 interface CanvasRendererProps {
     ref: React.Ref<HTMLDivElement>;
@@ -9,7 +9,7 @@ interface CanvasRendererProps {
     onSelectComponent: (id: string) => void;
     selectedComponentId: string | null;
     unselectComponent: () => void;
-    onAddComponentRequestToContainer: (containerId: string, type: ComponentType, defaultProps?: PropsType, children?: Component[]) => void;
+    onAddComponentRequestToContainer: (containerId: string) => void;
     updateChildPlacement: (childId: string, placement: { order?: number; alignSelf?: AlignSelfType; }) => void;
     isEditorMode?: boolean;
 }
@@ -50,7 +50,7 @@ const CanvasRenderer = ({
 
     return (
         <div className="canvas" style={{ ...globalStyles, borderRadius: 12 }} ref={ref} onClick={unselectComponent}>
-            {components.length === 0 && (
+            {isEditorMode && components.length === 0 && (
                 <div
                     style={{
                         textAlign: 'center',

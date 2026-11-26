@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { Component } from "@/types/builder";
-import { copyComponent, pasteComponent, regenerateIds } from "@/utils/utility";
+import { copyComponent, pasteComponent } from "@/utils/utility";
 
 // Define the functions and state the hook needs to operate
 interface KeybindsConfig {
@@ -110,8 +110,7 @@ export const useGlobalKeybinds = (config: KeybindsConfig) => {
             const potentialComponent = await pasteComponent();
 
             if (potentialComponent) {
-              const newComponent = regenerateIds(potentialComponent);
-              addComponent(newComponent);
+              addComponent(potentialComponent);
             }
           } catch (err) {
             console.error("Failed to read clipboard contents: ", err);

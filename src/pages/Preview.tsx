@@ -1,65 +1,67 @@
-import { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { loadDocument } from '../data/documentRepository';
-import type { Builder } from '../types/builder';
-import { ExternalLink } from 'lucide-react';
-import CanvasRenderer from '@/renderer/CanvasRenderer';
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { fetchDocument } from "@/data/documentRepository";
+import ExportRenderer from "@/renderer/ExportRenderer";
+import type { PageDocument, SiteDocument } from "@/types/builder";
 
 const Preview = () => {
-    const { projectId } = useParams<{ projectId: string }>();
-    const [project, setProject] = useState<Builder | null>(null);
-    const [isLoading, setIsLoading] = useState(true);
+  const { projectId, pageSlug } = useParams<{
+    projectId: string;
+    pageSlug?: string;
+  }>();
+  const [site, setSite] = useState<SiteDocument | null>(null);
+  const [page, setPage] = useState<PageDocument | null>(null);
+  const [failed, setFailed] = useState(false);
 
-    useEffect(() => {
-        if (projectId) {
-            const doc = loadDocument(projectId);
-            setProject(doc);
-        }
-        setIsLoading(false);
-    }, [projectId]);
+  useEffect(() => {
+    if (!projectId) return;
+    void fetchDocument(projectId)
+      .then(({ document: loadedSite }) => {
+        const selected = loadedSite.pages.find((candidate) => candidate.slug === pageSlug)
+          ?? loadedSite.pages[0];
+        setSite(loadedSite);
+        setPage(selected);
+        document.title = selected.seo.title || selected.name;
+        const description = document.querySelector('meta[name="description"]');
+        description?.setAttribute("content", selected.seo.description);
+      })
+      .catch(() => setFailed(true));
+  }, [pageSlug, projectId]);
 
-    if (isLoading) {
-        return <div className="flex items-center justify-center h-screen font-sans">Loading Preview...</div>;
-    }
+  if (failed) return <div className="p-8">Preview unavailable.</div>;
+  if (!site || !page) return <div className="p-8">Loading preview…</div>;
 
-    if (!project) {
-        return (
-            <div className="flex flex-col items-center justify-center h-screen font-sans text-center bg-slate-50 p-4">
-                <h1 className="text-3xl font-bold text-slate-800 mb-2">Project Not Found</h1>
-                <p className="text-slate-600 mb-6">The project you are trying to preview does not exist.</p>
-                <Link
-                    to="/projects"
-                    className="px-6 py-3 bg-blue-600 rounded-lg text-white font-semibold hover:bg-blue-700 transition"
-                >
-                    Back to Projects
-                </Link>
-            </div>
-        );
-    }
+  const responsiveCss = `
+    @media (max-width: 1024px) { .site-preview { ${Object.entries(page.responsive.tablet ?? {}).map(([key, value]) => `${key}: ${String(value)};`).join(" ")} } }
+    @media (max-width: 640px) { .site-preview { ${Object.entries(page.responsive.mobile ?? {}).map(([key, value]) => `${key}: ${String(value)};`).join(" ")} } }
+  `;
 
-    return (
-        <div>
-            {/* Optional: Add a small banner to link back to the editor */}
-            <div className="bg-slate-800 text-white text-center text-sm p-2">
-                <Link to={`/project/${project.id}`} className="flex items-center justify-center gap-2 hover:underline">
-                    <ExternalLink size={14} />
-                    <span>Return to Editor</span>
-                </Link>
-            </div>
-            {/* The actual preview content rendered by the canvas */}
-            <CanvasRenderer
-                ref={null}
-                components={project.components}
-                globalStyles={project.styles}
-                onSelectComponent={() => { }}
-                unselectComponent={() => { }}
-                onAddComponentRequestToContainer={() => { }}
-                updateChildPlacement={() => { }}
-                selectedComponentId={null}
-                isEditorMode={false}
-            />
-        </div>
-    );
+  return (
+    <div
+      className="site-preview min-h-screen"
+      style={{
+        fontFamily: site.theme.fontFamily,
+        color: site.theme.colors.text,
+        background: site.theme.colors.background,
+      }}
+    >
+      <style>{responsiveCss}</style>
+      {site.pages.length > 1 && (
+        <nav className="flex gap-4 border-b border-slate-200 bg-white px-6 py-3">
+          {site.pages.map((candidate) => (
+            <Link
+              key={candidate.id}
+              to={`/preview/${site.id}/${candidate.slug}`}
+              className={candidate.id === page.id ? "font-semibold text-blue-700" : "text-slate-600"}
+            >
+              {candidate.name}
+            </Link>
+          ))}
+        </nav>
+      )}
+      <ExportRenderer components={page.components} globalStyles={page.styles} />
+    </div>
+  );
 };
 
 export default Preview;

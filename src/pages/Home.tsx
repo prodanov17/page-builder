@@ -1,17 +1,21 @@
 import React, { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Folder, Plus, Upload } from 'lucide-react';
-import { createNewDocument, saveDocument } from '../data/documentRepository';
-import { generateId } from '../utils/utility'; // Import the ID generator
-import type { Builder } from '../types/builder';
+import { createDocumentId, createNewDocument, createRemoteDocument, saveDocument } from '../data/documentRepository';
+import { parseSiteDocumentJson } from '../utils/validators';
 import { toast } from 'sonner'; // Assuming you use a toast library for notifications
 
 const Home = () => {
     const navigate = useNavigate();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const handleNewProject = () => {
+    const handleNewProject = async () => {
         const newDoc = createNewDocument("Untitled Project");
+        try {
+            await createRemoteDocument(newDoc);
+        } catch {
+            toast.warning("Project created offline. It will sync when the backend is available.");
+        }
         navigate(`/project/${newDoc.id}`);
     };
 
@@ -34,21 +38,26 @@ const Home = () => {
             }
 
             try {
-                // 2. Parse and validate the JSON content
-                const importedData = JSON.parse(content);
-                if (!importedData.components || !importedData.styles || !importedData.name) {
+                const importedData = parseSiteDocumentJson(content);
+                if (!importedData) {
                     throw new Error("Invalid project file format.");
                 }
 
                 // 3. Create a new document object with a new unique ID
-                const newDoc: Builder = {
+                const newDoc = {
                     ...importedData,
-                    id: generateId(), // CRUCIAL: Assign a new ID to prevent conflicts
+                    id: createDocumentId(),
                     name: `${importedData.name} (Imported)`,
+                    ownerId: 'demo-user',
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
                 };
 
                 // 4. Save the new document to storage
                 saveDocument(newDoc);
+                void createRemoteDocument(newDoc).catch(() => {
+                    toast.warning("Imported locally; remote sync is currently unavailable.");
+                });
                 toast.success("Project imported successfully!");
 
                 // 5. Navigate to the newly created project's editor

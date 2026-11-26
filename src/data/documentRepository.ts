@@ -1,96 +1,215 @@
-import type { Builder } from "@/types/builder";
+import { createEmptySite } from "@/domain/siteDocument";
+import type { SiteDocument } from "@/types/builder";
+import {
+  isValidSiteDocument,
+  migrateToCurrentSiteDocument,
+} from "@/utils/validators";
 
 const INDEX_KEY = "builder_projects_index";
+const DOCUMENT_KEY_PREFIX = "builder_doc_";
 
-interface ProjectMetadata {
+export interface ProjectMetadata {
   id: string;
   name: string;
   lastModified: string;
+  pageCount?: number;
+  currentVersion?: number;
 }
 
-// Helper to get the project index
-const getIndex = (): ProjectMetadata[] => {
-  const indexJson = localStorage.getItem(INDEX_KEY);
-  return indexJson ? JSON.parse(indexJson) : [];
+export interface PersistedProject {
+  document: SiteDocument;
+  version: number;
+}
+
+const isProjectMetadata = (value: unknown): value is ProjectMetadata => {
+  if (typeof value !== "object" || value === null) return false;
+  const metadata = value as Record<string, unknown>;
+  return (
+    typeof metadata.id === "string" &&
+    typeof metadata.name === "string" &&
+    typeof metadata.lastModified === "string"
+  );
 };
 
-// Helper to save the project index
+const getIndex = (): ProjectMetadata[] => {
+  const indexJson = localStorage.getItem(INDEX_KEY);
+  if (!indexJson) return [];
+  try {
+    const parsed: unknown = JSON.parse(indexJson);
+    return Array.isArray(parsed) ? parsed.filter(isProjectMetadata) : [];
+  } catch {
+    return [];
+  }
+};
+
 const saveIndex = (index: ProjectMetadata[]) => {
   localStorage.setItem(INDEX_KEY, JSON.stringify(index));
 };
 
-/**
- * Saves a document to localStorage.
- * @param document The full builder state to save.
- */
-export const saveDocument = (document: Builder): void => {
-  const documentKey = `builder_doc_${document.id}`;
-  localStorage.setItem(documentKey, JSON.stringify(document));
-
+const cacheMetadata = (document: SiteDocument, version?: number) => {
   const index = getIndex();
-  const existingEntry = index.find((p) => p.id === document.id);
-  const now = new Date().toISOString();
-
-  if (existingEntry) {
-    existingEntry.name = document.name;
-    existingEntry.lastModified = now;
-  } else {
-    index.push({ id: document.id, name: document.name, lastModified: now });
-  }
+  const metadata: ProjectMetadata = {
+    id: document.id,
+    name: document.name,
+    lastModified: document.updatedAt,
+    pageCount: document.pages.length,
+    currentVersion: version,
+  };
+  const existingIndex = index.findIndex((project) => project.id === document.id);
+  if (existingIndex >= 0) index[existingIndex] = metadata;
+  else index.push(metadata);
   saveIndex(index);
 };
 
-/**
- * Loads a document from localStorage.
- * @param id The ID of the document to load.
- */
-export const loadDocument = (id: string): Builder | null => {
-  const documentKey = `builder_doc_${id}`;
-  const documentJson = localStorage.getItem(documentKey);
-  return documentJson ? JSON.parse(documentJson) : null;
+export const createDocumentId = () => `doc-${crypto.randomUUID()}`;
+
+export const createEmptyDocument = (
+  name = "New Project",
+  id = createDocumentId(),
+): SiteDocument => createEmptySite(name, id);
+
+/** Writes the offline cache. Remote persistence is handled by syncDocument. */
+export const saveDocument = (document: SiteDocument, version?: number): void => {
+  if (!isValidSiteDocument(document)) {
+    throw new Error("Cannot save an invalid site document.");
+  }
+  localStorage.setItem(
+    `${DOCUMENT_KEY_PREFIX}${document.id}`,
+    JSON.stringify(document),
+  );
+  cacheMetadata(document, version);
 };
 
-/**
- * Gets metadata for all saved documents.
- */
-export const getAllDocuments = (): ProjectMetadata[] => {
-  return getIndex().sort(
+/** Reads and transparently migrates legacy single-page documents. */
+export const loadDocument = (id: string): SiteDocument | null => {
+  const documentJson = localStorage.getItem(`${DOCUMENT_KEY_PREFIX}${id}`);
+  if (!documentJson) return null;
+  try {
+    const migrated = migrateToCurrentSiteDocument(
+      JSON.parse(documentJson) as unknown,
+    );
+    if (migrated) saveDocument(migrated);
+    return migrated;
+  } catch {
+    return null;
+  }
+};
+
+export const getAllDocuments = (): ProjectMetadata[] =>
+  getIndex().sort(
     (a, b) =>
       new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime(),
   );
+
+export const createNewDocument = (name = "New Project"): SiteDocument => {
+  const document = createEmptyDocument(name);
+  saveDocument(document);
+  return document;
 };
 
-/**
- * Creates a new, blank document.
- */
-export const createNewDocument = (name: string = "New Project"): Builder => {
-  const newDoc: Builder = {
-    id: `doc-${Date.now().toString(36)}`, // Generate a unique ID
-    name,
-    components: [],
-    styles: {
-      backgroundColor: "#ffffff",
-      padding: "0",
-      margin: "0",
-      minHeight: "calc(100vh - 40px)",
-      border: "1px solid #eee",
-    },
-  };
-  saveDocument(newDoc); // Save it immediately
-  return newDoc;
-};
-
-/**
- * Deletes a document and its metadata from localStorage.
- * @param id The ID of the document to delete.
- */
 export const deleteDocument = (id: string): void => {
-  // 1. Remove the main document data
-  const documentKey = `builder_doc_${id}`;
-  localStorage.removeItem(documentKey);
+  localStorage.removeItem(`${DOCUMENT_KEY_PREFIX}${id}`);
+  saveIndex(getIndex().filter((project) => project.id !== id));
+};
 
-  // 2. Update the index by filtering out the deleted document
-  const index = getIndex();
-  const updatedIndex = index.filter((p) => p.id !== id);
-  saveIndex(updatedIndex);
+const parseJsonResponse = async <T>(response: Response): Promise<T> => {
+  const body = (await response.json().catch(() => null)) as
+    | (T & { error?: string })
+    | null;
+  if (!response.ok) {
+    throw new Error(body?.error ?? `Request failed with ${response.status}.`);
+  }
+  if (!body) throw new Error("The server returned an empty response.");
+  return body;
+};
+
+export const syncDocument = async (
+  document: SiteDocument,
+): Promise<PersistedProject> => {
+  const nextDocument = { ...document, updatedAt: new Date().toISOString() };
+  saveDocument(nextDocument);
+  let response = await fetch("/api/projects", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ document: nextDocument }),
+  });
+  // A project created while offline has no server row yet. Its first successful
+  // synchronization promotes the cached document to the remote source of truth.
+  if (response.status === 404) {
+    response = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ document: nextDocument }),
+    });
+  }
+  const result = await parseJsonResponse<PersistedProject>(response);
+  saveDocument(result.document, result.version);
+  return result;
+};
+
+export const createRemoteDocument = async (
+  document: SiteDocument,
+): Promise<PersistedProject> => {
+  saveDocument(document);
+  const response = await fetch("/api/projects", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ document }),
+  });
+  const result = await parseJsonResponse<PersistedProject>(response);
+  saveDocument(result.document, result.version);
+  return result;
+};
+
+export const fetchDocument = async (id: string): Promise<PersistedProject> => {
+  try {
+    const response = await fetch(`/api/projects?id=${encodeURIComponent(id)}`);
+    const result = await parseJsonResponse<PersistedProject>(response);
+    saveDocument(result.document, result.version);
+    return result;
+  } catch (error) {
+    const cached = loadDocument(id);
+    if (cached) return { document: cached, version: 0 };
+    throw error;
+  }
+};
+
+export const fetchAllDocuments = async (): Promise<ProjectMetadata[]> => {
+  try {
+    const response = await fetch("/api/projects");
+    const result = await parseJsonResponse<{ projects: ProjectMetadata[] }>(
+      response,
+    );
+    return result.projects;
+  } catch {
+    return getAllDocuments();
+  }
+};
+
+export const removeDocument = async (id: string): Promise<void> => {
+  const response = await fetch(`/api/projects?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  await parseJsonResponse<{ deleted: boolean }>(response);
+  deleteDocument(id);
+};
+
+export const fetchProjectVersions = async (id: string) => {
+  const response = await fetch(
+    `/api/project-versions?projectId=${encodeURIComponent(id)}`,
+  );
+  return parseJsonResponse<{
+    versions: Array<{ version: number; createdAt: string; checksum: string }>;
+  }>(response);
+};
+
+export const restoreProjectVersion = async (id: string, version: number) => {
+  const response = await fetch("/api/project-versions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ projectId: id, version }),
+  });
+  const result = await parseJsonResponse<PersistedProject>(response);
+  saveDocument(result.document, result.version);
+  return result;
 };

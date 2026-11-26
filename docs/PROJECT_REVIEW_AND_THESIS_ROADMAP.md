@@ -592,7 +592,7 @@ The result does not need to prove that AI is always better. A clear method, hone
 - Record a short screen capture and sample JSON from the current version as the baseline.
 - Turn this review into issues/milestones.
 
-### Phase 1 — Stabilize the current editor
+### Phase 1 — Stabilize the current editor ✅ Completed
 
 - Merge duplicate builder/component types.
 - Remove the unused schema system or replace both systems with one registry.
@@ -607,7 +607,7 @@ The result does not need to prove that AI is always better. A clear method, hone
 
 **Exit criterion:** build, type-check, lint, tests, and dependency audit policy pass in CI.
 
-### Phase 2 — Canonical model and backend persistence
+### Phase 2 — Canonical model and backend persistence ✅ Completed
 
 - Add schema versioning and migrations.
 - Add pages, slugs, theme tokens, SEO, actions/links, and responsive values.
@@ -617,7 +617,7 @@ The result does not need to prove that AI is always better. A clear method, hone
 
 **Exit criterion:** projects survive browser/device changes and every save creates a recoverable version under a clear policy.
 
-### Phase 3 — AI copilot
+### Phase 3 — AI copilot ⏭️ Next
 
 - Implement provider adapter and server-side secret handling.
 - Define JSON Schema for full documents and edit operations.

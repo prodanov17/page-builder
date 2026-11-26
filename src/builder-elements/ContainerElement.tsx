@@ -1,11 +1,11 @@
 import { forwardRef, type MouseEvent } from 'react';
-import type { ContainerComponentProps, BuilderComponent, ChildPlacement } from '@/utils/types';
+import type { BuilderElementProps, Component, ChildPlacement } from '@/types/builder';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { componentMap } from './componentMap';
 
 const alignSelfOptions = ['auto', 'flex-start', 'flex-end', 'center', 'baseline', 'stretch'] as const;
 
-const ContainerElement = forwardRef<HTMLDivElement, ContainerComponentProps>(
+const ContainerElement = forwardRef<HTMLDivElement, BuilderElementProps>(
     ({
         id,
         props,
@@ -69,7 +69,7 @@ const ContainerElement = forwardRef<HTMLDivElement, ContainerComponentProps>(
 
         const sortedChildren = [...children].sort((a, b) => (a.placement?.order ?? 0) - (b.placement?.order ?? 0));
 
-        const renderChild = (childComp: BuilderComponent, idx: number) => {
+        const renderChild = (childComp: Component, idx: number) => {
             const ChildComponentToRender = componentMap[childComp.type];
             if (!ChildComponentToRender) {
                 return <div key={childComp.id}>Unknown type: {childComp.type}</div>;
@@ -115,15 +115,15 @@ const ContainerElement = forwardRef<HTMLDivElement, ContainerComponentProps>(
 
         return (
             <div ref={ref} style={style} onClick={(e: MouseEvent<HTMLDivElement>) => {
-                if (e.target === e.currentTarget) { e.stopPropagation(); onSelect(id); }
+                if (e.target === e.currentTarget) { e.stopPropagation(); onSelect?.(id); }
             }}>
                 {sortedChildren.length > 0 ? (
                     sortedChildren.map(renderChild)
-                ) : (
+                ) : isEditorMode ? (
                     <div className="text-slate-400 text-center p-5" onClick={handleEmptyClick}>
                         {isSelected ? 'Container is empty. Click to add an element.' : 'Empty Container'}
                     </div>
-                )}
+                ) : null}
             </div>
         );
     }

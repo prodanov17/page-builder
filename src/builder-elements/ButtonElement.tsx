@@ -1,7 +1,7 @@
 import { type FC, type MouseEvent } from 'react';
-import type { BaseComponentProps, ButtonProps } from '@/utils/types';
+import type { BuilderElementProps } from '@/types/builder';
 
-const ButtonElement: FC<BaseComponentProps<ButtonProps>> = ({ id, props, onSelect, isSelected }) => {
+const ButtonElement: FC<BuilderElementProps> = ({ id, props, onSelect, isSelected, isEditorMode = true }) => {
     const style = {
         padding: props.padding ?? '10px 15px',
         backgroundColor: props.backgroundColor || '#007bff',
@@ -21,11 +21,26 @@ const ButtonElement: FC<BaseComponentProps<ButtonProps>> = ({ id, props, onSelec
 
     const handleClick = (e: MouseEvent) => {
         e.stopPropagation();
-        onSelect(id);
+        if (isEditorMode) e.preventDefault();
+        onSelect?.(id);
     };
 
+    if (props.href) {
+        return (
+            <a
+                href={props.href}
+                target={props.target ?? '_self'}
+                rel={props.target === '_blank' ? 'noopener noreferrer' : props.rel}
+                style={{ ...style, display: 'inline-block', textDecoration: 'none' }}
+                onClick={handleClick}
+            >
+                {props.text || 'Button'}
+            </a>
+        );
+    }
+
     return (
-        <button style={style} onClick={handleClick}>
+        <button style={style} onClick={handleClick} formAction={props.formAction} formMethod={props.formMethod}>
             {props.text || 'Button'}
         </button>
     );

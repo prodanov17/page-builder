@@ -1,7 +1,7 @@
 import { type FC, type MouseEvent } from 'react';
-import type { BaseComponentProps, InputProps } from '@/utils/types';
+import type { BuilderElementProps } from '@/types/builder';
 
-const InputElement: FC<BaseComponentProps<InputProps>> = ({ id, props, onSelect, isSelected }) => {
+const InputElement: FC<BuilderElementProps> = ({ id, props, onSelect, isSelected }) => {
     const style = {
         margin: props.margin ?? '0',
         width: props.width ?? 'auto',
@@ -22,7 +22,7 @@ const InputElement: FC<BaseComponentProps<InputProps>> = ({ id, props, onSelect,
 
     const handleClick = (e: MouseEvent) => {
         e.stopPropagation();
-        onSelect(id);
+        onSelect?.(id);
     };
 
     if (props.kind === 'checkbox' || props.kind === 'radio') {
@@ -35,7 +35,7 @@ const InputElement: FC<BaseComponentProps<InputProps>> = ({ id, props, onSelect,
     }
 
     return (
-        <input type="text" placeholder={props.placeholder ?? 'Input'} style={inputStyle} onClick={handleClick} />
+        <input type={props.kind ?? 'text'} placeholder={props.placeholder ?? 'Input'} style={inputStyle} onClick={handleClick} />
     );
 };
 

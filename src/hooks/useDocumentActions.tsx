@@ -1,151 +1,135 @@
 import { useCallback } from "react";
-import type { Builder } from "@/types/builder";
-import { toast } from "sonner";
-import ExportRenderer from "@/renderer/ExportRenderer";
 import { createRoot } from "react-dom/client";
+import { toast } from "sonner";
+import { saveDocument, syncDocument } from "@/data/documentRepository";
+import { pageToBuilder } from "@/domain/siteDocument";
+import ExportRenderer from "@/renderer/ExportRenderer";
+import type { Builder, SiteDocument } from "@/types/builder";
+import { parseSiteDocumentJson } from "@/utils/validators";
 
-// The hook takes the current builder state and its setter function as arguments
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;",
+      })[character] ?? character,
+  );
+
 export const useDocumentActions = (
-    builder: Builder | null,
-    setBuilder: (state: Builder) => void,
+  site: SiteDocument | null,
+  activePageId: string | null,
+  setSite: (state: SiteDocument) => void,
+  setBuilder: (state: Builder) => void,
+  setActivePageId: (pageId: string) => void,
 ) => {
-    /**
-     * Saves the current builder state to localStorage.
-     */
-    const saveToLocalStorage = useCallback(() => {
-        if (!builder) return;
-        try {
-            const jsonString = JSON.stringify(builder);
-            localStorage.setItem("builderState", jsonString);
-            toast.success("Project Saved!");
-        } catch (error) {
-            console.error("Failed to save project:", error);
-            toast.error("Error: Could not save project.");
-        }
-    }, [builder]);
+  const saveProject = useCallback(async () => {
+    if (!site) return;
+    try {
+      saveDocument(site);
+      await syncDocument(site);
+      toast.success("Project saved as a new recoverable version.");
+    } catch (error) {
+      console.error("Remote save failed:", error);
+      toast.warning("Saved to this browser; remote sync is unavailable.");
+    }
+  }, [site]);
 
-    /**
-     * Loads the builder state from localStorage.
-     */
-    const loadFromLocalStorage = useCallback(() => {
-        try {
-            const savedState = localStorage.getItem("builderState");
-            if (savedState) {
-                const parsedState = JSON.parse(savedState);
-                setBuilder(parsedState);
-                toast.success("Project Loaded!");
-            } else {
-                toast.error("No saved project found.");
-            }
-        } catch (error) {
-            console.error("Failed to load project:", error);
-            toast.error("Error: Could not load project.");
-        }
-    }, [setBuilder]);
+  const exportAsJson = useCallback(() => {
+    if (!site) return;
+    const blob = new Blob([JSON.stringify(site, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${site.name || "export"}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    toast.success("Project exported.");
+  }, [site]);
 
-    /**
-     * Exports the current builder state as a downloadable JSON file.
-     */
-    const exportAsJson = useCallback(() => {
-        if (!builder) return;
-        const jsonString = JSON.stringify(builder, null, 2);
-        const blob = new Blob([jsonString], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${builder.name || "export"}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
+  const exportAsHtml = useCallback(() => {
+    if (!site) return;
+    const page = site.pages.find((candidate) => candidate.id === activePageId);
+    if (!page) return;
 
-        toast.success("Project Exported!", {
-            description: "Download will start shortly.",
-        });
-    }, [builder]);
+    const tempContainer = document.createElement("div");
+    document.body.appendChild(tempContainer);
+    const root = createRoot(tempContainer);
+    root.render(
+      <ExportRenderer components={page.components} globalStyles={page.styles} />,
+    );
 
-    /**
-     * Exports the rendered canvas as a complete HTML file.
-     * @param canvasElement - The DOM element of the canvas to export.
-     */
-    const exportAsHtml = useCallback(() => {
-        if (!builder) return;
-
-        // 1. Create a temporary, hidden container in the body
-        const tempContainer = document.createElement('div');
-        document.body.appendChild(tempContainer);
-
-        // 2. Use React to render your clean components into the hidden container
-        const root = createRoot(tempContainer);
-        root.render(
-            <ExportRenderer components={builder.components} globalStyles={builder.styles} />
-        );
-
-        // Use a short timeout to allow React to render
-        setTimeout(() => {
-            // 3. Grab the clean HTML from the container
-            const htmlContent = tempContainer.innerHTML;
-
-            // 4. Clean up the temporary container
-            root.unmount();
-            document.body.removeChild(tempContainer);
-
-            // 5. Proceed with the download logic as before
-            const fullHtml = `<!DOCTYPE html>
+    setTimeout(() => {
+      const htmlContent = tempContainer.innerHTML;
+      root.unmount();
+      document.body.removeChild(tempContainer);
+      const description = escapeHtml(page.seo.description);
+      const fullHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>${builder.name || "Exported Page"}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="${description}">
+  <title>${escapeHtml(page.seo.title || page.name)}</title>
   <style>
-
-  body { margin: 0; font-family: sans-serif; }
-* {
-  overflow-wrap: break-word;
-  word-break: break-word; /* Use break-word for better cross-browser support */
-}
+    :root { --color-primary: ${site.theme.colors.primary}; --color-secondary: ${site.theme.colors.secondary}; --color-background: ${site.theme.colors.background}; --color-text: ${site.theme.colors.text}; --radius: ${site.theme.borderRadius}; }
+    body { margin: 0; font-family: ${site.theme.fontFamily}; }
+    * { box-sizing: border-box; overflow-wrap: break-word; word-break: break-word; }
+    @media (max-width: 1024px) { body { ${Object.entries(page.responsive.tablet ?? {}).map(([key, value]) => `${key}: ${String(value)};`).join(" ")} } }
+    @media (max-width: 640px) { body { ${Object.entries(page.responsive.mobile ?? {}).map(([key, value]) => `${key}: ${String(value)};`).join(" ")} } }
   </style>
 </head>
-<body><div>${htmlContent}</div></body>
+<body>${htmlContent}</body>
 </html>`;
-            const blob = new Blob([fullHtml], { type: 'text/html' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'index.html';
-            a.click();
-            URL.revokeObjectURL(url);
-        }, 100); // 100ms is usually enough for the render
+      const blob = new Blob([fullHtml], { type: "text/html" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${page.slug}.html`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    }, 100);
+  }, [activePageId, site]);
 
-    }, [builder]);
+  const importFromJson = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const result = event.target?.result;
+        if (typeof result !== "string") {
+          toast.error("Could not read project file.");
+          return;
+        }
+        const imported = parseSiteDocumentJson(result);
+        if (!imported || !site) {
+          toast.error("The selected file is not a valid project.");
+          return;
+        }
+        const now = new Date().toISOString();
+        const nextSite: SiteDocument = {
+          ...imported,
+          id: site.id,
+          ownerId: site.ownerId,
+          createdAt: site.createdAt,
+          updatedAt: now,
+        };
+        setSite(nextSite);
+        setActivePageId(nextSite.pages[0].id);
+        setBuilder(pageToBuilder(nextSite.pages[0]));
+        saveDocument(nextSite);
+        toast.success("Project imported and migrated to the current schema.");
+      };
+      reader.onerror = () => toast.error("Could not read project file.");
+      reader.readAsText(file);
+    },
+    [setActivePageId, setBuilder, setSite, site],
+  );
 
-    /**
-     * Imports a builder state from a user-selected JSON file.
-     * @param file - The JSON file selected by the user.
-     */
-    const importFromJson = useCallback(
-        (file: File) => {
-            const reader = new FileReader();
-            reader.onload = (event) => {
-                try {
-                    const result = event.target?.result;
-                    if (typeof result === "string") {
-                        const parsedState = JSON.parse(result);
-                        setBuilder(parsedState);
-                        toast.success("Project Imported!");
-                    }
-                } catch (error) {
-                    console.error("Failed to import file:", error);
-                    toast.error("Error: Could not import project.");
-                }
-            };
-            reader.readAsText(file);
-        },
-        [setBuilder],
-    );
-
-    return {
-        saveToLocalStorage,
-        loadFromLocalStorage,
-        exportAsJson,
-        exportAsHtml,
-        importFromJson,
-    };
+  return { saveProject, exportAsJson, exportAsHtml, importFromJson };
 };

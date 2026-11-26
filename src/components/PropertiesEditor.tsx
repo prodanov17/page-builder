@@ -1,4 +1,4 @@
-import type { Component, PageProperties } from '@/types/builder';
+import type { Component, PageProperties, ThemeTokens } from '@/types/builder';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, Trash2, Square, ArrowLeftRight, PanelTopDashed, Settings, Share, Pencil } from 'lucide-react';
 import { componentEditorSchema, pageEditorSchema, type ControlDefinition } from '@/utils/editor-schema';
@@ -13,6 +13,8 @@ type PropertiesEditorProps = {
     pageProperties: PageProperties;
     onUpdatePageProperties: (newProperties: PageProperties) => void;
     onRenameComponent: (id: string, newName: string) => void;
+    siteTheme: ThemeTokens;
+    onUpdateTheme: (theme: ThemeTokens) => void;
 };
 
 type ComponentEditorViewProps = {
@@ -27,6 +29,8 @@ type PageEditorViewProps = {
     pageProperties: PageProperties;
     onUpdatePageProperties: (newProperties: PageProperties) => void;
     onUpdatePageStyles: (newStyles: React.CSSProperties) => void;
+    siteTheme: ThemeTokens;
+    onUpdateTheme: (theme: ThemeTokens) => void;
 };
 
 
@@ -247,7 +251,7 @@ const ComponentEditorView: React.FC<ComponentEditorViewProps> = ({ component, on
 
 // --- View 2: Editing Page Styles ---
 
-const PageEditorView: React.FC<PageEditorViewProps> = ({ pageProperties, onUpdatePageProperties, pageStyles, onUpdatePageStyles }) => {
+const PageEditorView: React.FC<PageEditorViewProps> = ({ pageProperties, onUpdatePageProperties, pageStyles, onUpdatePageStyles, siteTheme, onUpdateTheme }) => {
     const pageName = pageProperties.name || 'Untitled Page';
     const [currentStyles, setCurrentStyles] = useState(pageStyles);
     const [currentName, setCurrentName] = useState(pageName);
@@ -308,6 +312,82 @@ const PageEditorView: React.FC<PageEditorViewProps> = ({ pageProperties, onUpdat
                             onChange={(e) => setCurrentName(e.target.value)}
                         />
                     </ControlWrapper>
+                    <ControlWrapper label="URL slug">
+                        <input
+                            type="text"
+                            className={baseInputStyles}
+                            value={pageProperties.slug ?? ''}
+                            onChange={(event) => onUpdatePageProperties({ ...pageProperties, slug: event.target.value })}
+                        />
+                    </ControlWrapper>
+                </PropertyGroup>
+
+                <PropertyGroup title="SEO">
+                    <ControlWrapper label="Search title">
+                        <input
+                            type="text"
+                            className={baseInputStyles}
+                            value={pageProperties.seo?.title ?? ''}
+                            onChange={(event) => onUpdatePageProperties({
+                                ...pageProperties,
+                                seo: { description: pageProperties.seo?.description ?? '', title: event.target.value },
+                            })}
+                        />
+                    </ControlWrapper>
+                    <ControlWrapper label="Meta description">
+                        <textarea
+                            className={baseInputStyles}
+                            rows={3}
+                            value={pageProperties.seo?.description ?? ''}
+                            onChange={(event) => onUpdatePageProperties({
+                                ...pageProperties,
+                                seo: { title: pageProperties.seo?.title ?? '', description: event.target.value },
+                            })}
+                        />
+                    </ControlWrapper>
+                </PropertyGroup>
+
+                <PropertyGroup title="Responsive overrides">
+                    <ControlWrapper label="Tablet padding">
+                        <input
+                            type="text"
+                            className={baseInputStyles}
+                            value={String(pageProperties.responsive?.tablet?.padding ?? '')}
+                            onChange={(event) => onUpdatePageProperties({
+                                ...pageProperties,
+                                responsive: {
+                                    ...pageProperties.responsive,
+                                    tablet: { ...pageProperties.responsive?.tablet, padding: event.target.value },
+                                },
+                            })}
+                        />
+                    </ControlWrapper>
+                    <ControlWrapper label="Mobile padding">
+                        <input
+                            type="text"
+                            className={baseInputStyles}
+                            value={String(pageProperties.responsive?.mobile?.padding ?? '')}
+                            onChange={(event) => onUpdatePageProperties({
+                                ...pageProperties,
+                                responsive: {
+                                    ...pageProperties.responsive,
+                                    mobile: { ...pageProperties.responsive?.mobile, padding: event.target.value },
+                                },
+                            })}
+                        />
+                    </ControlWrapper>
+                </PropertyGroup>
+
+                <PropertyGroup title="Site theme">
+                    <ControlWrapper label="Primary color">
+                        <input type="color" className={`${baseInputStyles} h-10 p-1`} value={siteTheme.colors.primary} onChange={(event) => onUpdateTheme({ ...siteTheme, colors: { ...siteTheme.colors, primary: event.target.value } })} />
+                    </ControlWrapper>
+                    <ControlWrapper label="Background color">
+                        <input type="color" className={`${baseInputStyles} h-10 p-1`} value={siteTheme.colors.background} onChange={(event) => onUpdateTheme({ ...siteTheme, colors: { ...siteTheme.colors, background: event.target.value } })} />
+                    </ControlWrapper>
+                    <ControlWrapper label="Font family">
+                        <input type="text" className={baseInputStyles} value={siteTheme.fontFamily} onChange={(event) => onUpdateTheme({ ...siteTheme, fontFamily: event.target.value })} />
+                    </ControlWrapper>
                 </PropertyGroup>
 
                 {pageEditorSchema.map(group => (
@@ -335,7 +415,7 @@ const PageEditorView: React.FC<PageEditorViewProps> = ({ pageProperties, onUpdat
 
 // --- Main Router Component ---
 
-const PropertiesEditor: React.FC<PropertiesEditorProps> = ({ component, onUpdateComponent, onRemoveComponent, pageStyles, onUpdatePageStyles, pageProperties, onUpdatePageProperties, onRenameComponent }) => {
+const PropertiesEditor: React.FC<PropertiesEditorProps> = ({ component, onUpdateComponent, onRemoveComponent, pageStyles, onUpdatePageStyles, pageProperties, onUpdatePageProperties, onRenameComponent, siteTheme, onUpdateTheme }) => {
     if (component) {
         return (
             <ComponentEditorView
@@ -354,6 +434,8 @@ const PropertiesEditor: React.FC<PropertiesEditorProps> = ({ component, onUpdate
             onUpdatePageProperties={onUpdatePageProperties}
             pageStyles={pageStyles}
             onUpdatePageStyles={onUpdatePageStyles}
+            siteTheme={siteTheme}
+            onUpdateTheme={onUpdateTheme}
         />
     );
 };

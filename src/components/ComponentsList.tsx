@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Type, Box, Image as ImageIcon, Square, FormInput, Trash2, MousePointerClick, ArrowDown, ArrowUp, ChevronDown, Pencil } from 'lucide-react';
+import { Type, Box, Image as ImageIcon, Square, FormInput, Trash2, MousePointerClick, ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
 import type { Component, ComponentType } from '@/types/builder';
 
 type ComponentsListProps = {
@@ -31,7 +31,7 @@ const ComponentsList: React.FC<ComponentsListProps> = ({ components, selectedId,
 
     const [collapsedIds, setCollapsedIds] = useState(new Set<string>());
 
-    const toggleCollapse = (id: string) => {
+    const toggleCollapse = useCallback((id: string) => {
         setCollapsedIds(prev => {
             const newSet = new Set(prev);
             if (newSet.has(id)) {
@@ -41,7 +41,7 @@ const ComponentsList: React.FC<ComponentsListProps> = ({ components, selectedId,
             }
             return newSet;
         });
-    };
+    }, []);
 
     // UPDATED: The flatten function now skips children of collapsed containers
     const flatten = useCallback((nodes: Component[], depth = 0): ComponentWithDepth[] => {

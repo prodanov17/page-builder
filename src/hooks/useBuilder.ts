@@ -8,8 +8,10 @@ import type {
 } from "../types/builder";
 import { findComponentAndParent } from "@/utils/utility";
 
+const MAX_HISTORY_ENTRIES = 100;
+
 const useBuilder = () => {
-  const [builder, setBuilderInternal] = useState<Builder | null>();
+  const [builder, setBuilderInternal] = useState<Builder | null>(null);
 
   // History management state
   const [history, setHistory] = useState<{ stack: Builder[]; index: number }>({
@@ -17,9 +19,10 @@ const useBuilder = () => {
     index: -1,
   });
 
-  const isTimeTraveling = useRef(false); // A flag to prevent recording undo/redo actions
+  const skipNextHistoryEntry = useRef(false);
 
-  const setBuilder = useCallback((newBuilderState?: Builder) => {
+  const setBuilder = useCallback((newBuilderState: Builder | null) => {
+    skipNextHistoryEntry.current = true;
     if (newBuilderState) {
       setHistory({ stack: [newBuilderState], index: 0 });
     } else {
@@ -261,7 +264,7 @@ const useBuilder = () => {
       if (!builder) return;
       // Use the functional update form to get the latest state
       setBuilderInternal((prevBuilder) => {
-        if (!prevBuilder) return undefined; // Should not happen if builder is defined, but good for safety
+        if (!prevBuilder) return null;
 
         return {
           ...prevBuilder,
@@ -309,31 +312,21 @@ const useBuilder = () => {
 
   const undo = useCallback(() => {
     if (canUndo) {
-      isTimeTraveling.current = true;
+      skipNextHistoryEntry.current = true;
       const newIndex = history.index - 1;
       setHistory((prev) => ({ ...prev, index: newIndex }));
       setBuilderInternal(history.stack[newIndex]);
-      setTimeout(() => {
-        isTimeTraveling.current = false;
-      }, 50);
     }
   }, [canUndo, history]);
 
   const redo = useCallback(() => {
     if (canRedo) {
-      isTimeTraveling.current = true;
+      skipNextHistoryEntry.current = true;
       const newIndex = history.index + 1;
       setHistory((prev) => ({ ...prev, index: newIndex }));
       setBuilderInternal(history.stack[newIndex]);
-      setTimeout(() => {
-        isTimeTraveling.current = false;
-      }, 50);
     }
   }, [canRedo, history]);
-
-  const resetBuilder = useCallback((initialBuilderData?: Builder) => {
-    setBuilderInternal(initialBuilderData); // Allow resetting to a specific state or undefined
-  }, []);
 
   const updatePageProperties = useCallback(
     (newProperties: PageProperties) => {
@@ -428,20 +421,29 @@ const useBuilder = () => {
   );
 
   useEffect(() => {
-    if (isTimeTraveling.current || !builder) {
+    if (!builder) {
       return;
     }
 
-    // Use the functional update form to avoid dependency issues
+    if (skipNextHistoryEntry.current) {
+      skipNextHistoryEntry.current = false;
+      return;
+    }
+
     setHistory((prevHistory) => {
+      if (prevHistory.stack[prevHistory.index] === builder) {
+        return prevHistory;
+      }
+
       const newStack = prevHistory.stack.slice(0, prevHistory.index + 1);
       newStack.push(builder);
+      const boundedStack = newStack.slice(-MAX_HISTORY_ENTRIES);
       return {
-        stack: newStack,
-        index: newStack.length - 1,
+        stack: boundedStack,
+        index: boundedStack.length - 1,
       };
     });
-  }, [builder]); // The only true dependency is the builder state itself.
+  }, [builder]);
 
   return {
     builder,
@@ -450,7 +452,6 @@ const useBuilder = () => {
     removeComponent,
     updateComponent,
     setStyles,
-    resetBuilder,
     canUndo,
     canRedo,
     undo,

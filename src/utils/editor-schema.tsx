@@ -1,5 +1,6 @@
 import type { ComponentType } from "@/types/builder";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight } from "lucide-react";
+import { iconNames } from "@/config/iconRegistry";
 
 export type ControlType = 'text' | 'number' | 'color' | 'select' | 'toggle' | 'box' | 'button-group';
 
@@ -59,7 +60,10 @@ export const componentEditorSchema: Record<ComponentType, GroupDefinition[]> = {
     text: [
         {
             title: 'Content',
-            controls: [{ prop: 'content', label: 'Text', control: 'text' }],
+            controls: [
+                { prop: 'content', label: 'Text', control: 'text' },
+                { prop: 'semanticTag', label: 'Semantic element', control: 'select', options: [{ value: 'p', label: 'Paragraph' }, { value: 'span', label: 'Span' }, { value: 'h1', label: 'Heading 1' }, { value: 'h2', label: 'Heading 2' }, { value: 'h3', label: 'Heading 3' }, { value: 'h4', label: 'Heading 4' }] },
+            ],
         },
         {
             title: 'Typography',
@@ -78,6 +82,10 @@ export const componentEditorSchema: Record<ComponentType, GroupDefinition[]> = {
     ],
     button: [
         { title: 'Content', controls: [{ prop: 'text', label: 'Button Text', control: 'text' }] },
+        { title: 'Action', controls: [
+            { prop: 'href', label: 'Link or page path', control: 'text' },
+            { prop: 'target', label: 'Open link', control: 'select', options: [{ value: '_self', label: 'Same tab' }, { value: '_blank', label: 'New tab' }] },
+        ] },
         {
             title: 'Appearance', controls: [
                 { prop: 'backgroundColor', label: 'Background', control: 'color' },
@@ -115,7 +123,7 @@ export const componentEditorSchema: Record<ComponentType, GroupDefinition[]> = {
     icon: [
         {
             title: 'Icon', controls: [
-                { prop: 'name', label: 'Name (from Lucide)', control: 'text' },
+                { prop: 'name', label: 'Icon', control: 'select', options: iconNames.map(name => ({ value: name, label: name })) },
                 { prop: 'size', label: 'Size', control: 'number' },
                 { prop: 'color', label: 'Color', control: 'color' },
                 { prop: 'strokeWidth', label: 'Stroke Width', control: 'number' },

@@ -1,4 +1,10 @@
-// src/types/builder.ts
+export type ComponentType =
+  | "button"
+  | "input"
+  | "container"
+  | "text"
+  | "image"
+  | "icon";
 
 export type AlignSelfType =
   | "auto"
@@ -8,167 +14,168 @@ export type AlignSelfType =
   | "baseline"
   | "stretch";
 
-export type JustifyContentType =
-  | "flex-start"
-  | "flex-end"
-  | "center"
-  | "space-between"
-  | "space-around"
-  | "space-evenly";
+export type ComponentPropValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined;
+
+/** Canonical properties understood by builder elements. */
+export interface ComponentProps {
+  [key: string]: ComponentPropValue;
+  margin?: string;
+  padding?: string;
+  width?: string;
+  height?: string;
+  minHeight?: string;
+  text?: string;
+  content?: string;
+  label?: string;
+  placeholder?: string;
+  name?: string;
+  src?: string;
+  alt?: string;
+  altText?: string;
+  color?: string;
+  backgroundColor?: string;
+  backgroundImage?: string;
+  border?: string;
+  borderColor?: string;
+  borderRadius?: string;
+  fontSize?: string;
+  fontWeight?: string | number;
+  lineHeight?: string | number;
+  letterSpacing?: string | number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  textAlign?: "left" | "center" | "right" | "justify";
+  textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
+  display?: "flex" | "block" | "grid" | "inline-flex";
+  flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
+  alignItems?: string;
+  justifyContent?: string;
+  gap?: string;
+  objectFit?: "fill" | "contain" | "cover" | "none" | "scale-down";
+  position?: "static" | "relative" | "absolute" | "fixed" | "sticky";
+  top?: string | number;
+  left?: string | number;
+  right?: string | number;
+  bottom?: string | number;
+  kind?: "text" | "email" | "password" | "number" | "checkbox" | "radio";
+  size?: number;
+  strokeWidth?: number;
+  __setAsBackground?: boolean;
+  __restoreFromBackground?: boolean;
+  __wasBackground?: boolean;
+  background?: boolean;
+  href?: string;
+  target?: "_self" | "_blank";
+  rel?: string;
+  semanticTag?: "p" | "span" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
+  formAction?: string;
+  formMethod?: "get" | "post";
+}
+
+export interface ChildPlacement {
+  order?: number;
+  alignSelf?: AlignSelfType;
+}
 
 export interface Component {
   id: string;
   name?: string;
-  type: "button" | "input" | "container" | "text" | "image" | "icon" | "input";
-  props: {
-    [key: string]: string | number | boolean | undefined | null;
-    position?: string;
-    label?: string;
-    src?: string;
-    altText?: string;
-    width?: string;
-    height?: string;
-    content?: string;
-    fontSize?: string;
-    color?: string;
-    backgroundColor?: string;
-    padding?: string;
-    placeholder?: string;
-    name?: string;
-    size?: number;
-    justifyContent?: JustifyContentType;
-    flexDirection?: "row" | "column";
-    kind?: "text" | "checkbox" | "radio";
-  };
-  placement?: {
-    order?: number;
-    alignSelf?: AlignSelfType;
-  };
+  type: ComponentType;
+  props: ComponentProps;
+  placement?: ChildPlacement;
   children?: Component[];
+  responsive?: ResponsiveStyleMap;
 }
 
 export interface Builder {
   id: string;
   name: string;
   components: Component[];
-  styles: {
-    [key: string]: string | number;
-  };
+  styles: Record<string, string | number>;
 }
 
-export type PropertyEditorType =
-  | "text"
-  | "textarea"
-  | "number"
-  | "boolean" // (e.g., a checkbox or toggle)
-  | "select"
-  | "color"
-  | "slider"
-  | "fontFamily" // Potentially a custom picker
-  | "imageUpload"; // For image src
+export type PropsType = ComponentProps;
 
-export type PropertyApplyAs =
-  | "style" // Directly applies to inline style object
-  | "attribute" // Applies as an HTML attribute
-  | "className" // Adds a class name (value could be the class or part of it)
-  | "content" // Used as the direct children/content of the element (e.g., text)
-  | "custom"; // The element component has custom logic to handle this prop
-
-export interface PropertyOption {
-  label: string;
-  value: string | number | boolean;
+export interface SeoMetadata {
+  title: string;
+  description: string;
 }
 
-export interface PropertyDefinition {
-  name: keyof string; // The actual key in the props object (e.g., 'fontSize') - will be typed per component
-  label: string;
-  type: "string" | "number" | "boolean" | "enum" | "color" | "url";
-  editor: PropertyEditorType;
-  defaultValue: string;
-  applyAs: PropertyApplyAs;
-  styleKey?: string; // CSS property name if applyAs is 'style' (e.g., 'fontSize', 'backgroundColor')
-  attributeName?: string; // HTML attribute name if applyAs is 'attribute' (e.g., 'src', 'alt')
-  classNamePattern?: string; // e.g., 'text-{{value}}' if applyAs is 'className'
-  options?: ReadonlyArray<PropertyOption>; // For 'select' editor
-  min?: number;
-  max?: number;
-  step?: number;
-  placeholder?: string;
-  group?: "Layout" | "Typography" | "Appearance" | "Content" | "Behavior"; // For organizing in editor
-  isVisible?: (props: Record<string, boolean>) => boolean; // Conditionally show property in editor
+export type StyleValue = string | number;
+export type StyleMap = Record<string, StyleValue>;
+
+export interface ResponsiveStyleMap {
+  tablet?: StyleMap;
+  mobile?: StyleMap;
 }
 
-// Generic Props interface for a component based on its schema
-export type ComponentProps<T extends Record<string, PropertyDefinition>> = {
-  [K in keyof T]?: T[K]["type"] extends "number"
-    ? number
-    : T[K]["type"] extends "boolean"
-      ? boolean
-      : string; // Default to string for others (enum, color, url will be strings)
-};
-
-export type ComponentType =
-  | "button"
-  | "input"
-  | "container"
-  | "text"
-  | "image"
-  | "icon";
-
-// Describes the schema for a component type
-export interface ComponentSchema<
-  PropsDef extends Record<string, PropertyDefinition> = Record<
-    string,
-    PropertyDefinition
-  >,
-> {
-  type: ComponentType;
-  label: string; // e.g., "Button", "Paragraph"
-  icon?: string; // For the palette
-  properties: PropsDef;
-  defaultProps: Readonly<ComponentProps<PropsDef>>; // Automatically derived
-  // Optional: Function to generate styles/classes from props
-  // This is where your use[Element]Prop() idea can be integrated at schema level
-  getStyleProps?: (props: ComponentProps<PropsDef>) => React.CSSProperties;
-  getAttributeProps?: (
-    props: ComponentProps<PropsDef>,
-  ) => Record<string, string>;
-  getClassNameProps?: (props: ComponentProps<PropsDef>) => string;
-  getContentProp?: (props: ComponentProps<PropsDef>) => keyof PropsDef | null; // Which prop holds the main content
-}
-
-// Actual instance of a component on the canvas
-export interface ComponentInstanceData<
-  T extends Record<string, PropertyDefinition> = Record<
-    string,
-    PropertyDefinition
-  >,
-> {
-  id: string;
-  type: ComponentType;
-  props: ComponentProps<T>; // Strongly typed props for this instance
-  children?: ComponentInstanceData[];
-}
-
-// Builder state
-export interface BuilderData {
+export interface PageDocument {
   id: string;
   name: string;
-  components: ComponentInstanceData[]; // Array of any component instance type
-  globalStyles: React.CSSProperties;
+  slug: string;
+  seo: SeoMetadata;
+  components: Component[];
+  styles: StyleMap;
+  responsive: ResponsiveStyleMap;
 }
 
-export interface ComponentDefinition {
+export interface ThemeTokens {
+  colors: {
+    primary: string;
+    secondary: string;
+    background: string;
+    text: string;
+  };
+  fontFamily: string;
+  borderRadius: string;
+}
+
+export interface AssetReference {
   id: string;
-  props: PropsType;
-  type: ComponentType;
-  label: string;
-  defaultProps: PropsType;
-  children?: ComponentDefinition[];
+  name: string;
+  url: string;
+  mimeType: string;
+  size: number;
 }
 
-export type PropsType = Record<string, string | number | boolean | undefined>;
+export interface SiteDocument {
+  schemaVersion: 1;
+  id: string;
+  ownerId: string;
+  name: string;
+  pages: PageDocument[];
+  theme: ThemeTokens;
+  assets: AssetReference[];
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface PageProperties {
   name: string;
+  slug?: string;
+  seo?: SeoMetadata;
+  responsive?: ResponsiveStyleMap;
+}
+
+/** Shared renderer contract for both editor and exported output. */
+export interface BuilderElementProps {
+  id: string;
+  props: ComponentProps;
+  children?: Component[];
+  placement?: ChildPlacement;
+  onSelect?: (id: string) => void;
+  isSelected?: boolean;
+  selectedComponentId?: string | null;
+  onAddComponentRequest?: (id: string) => void;
+  updateChildPlacement?: (
+    childId: string,
+    placement: Partial<ChildPlacement>,
+  ) => void;
+  isEditorMode?: boolean;
 }

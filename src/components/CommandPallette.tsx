@@ -15,8 +15,6 @@ const ComponentPalette: React.FC<PaletteProps> = ({
     savedAt,
     onAddComponent,
 }) => {
-    console.log("SaveStatus:", saveStatus);
-
     return (
         <div className="w-full flex items-center justify-between p-1">
             {/* Left Side: Component Buttons */}

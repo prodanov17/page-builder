@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: page_builder
+      POSTGRES_USER: page_builder
+      POSTGRES_PASSWORD: page_builder
+    ports:
+      - "5432:5432"
+    volumes:
+      - page_builder_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U page_builder -d page_builder"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  page_builder_postgres:

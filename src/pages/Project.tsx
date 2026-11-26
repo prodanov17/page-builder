@@ -1,373 +1,413 @@
-// src/App.jsx
-import { useEffect, useState, useCallback, useRef } from 'react';
-import EditorLayout from '@/components/EditorLayout';
-import CanvasRenderer from '@/renderer/CanvasRenderer';
-import PropertiesEditor from '@/components/PropertiesEditor';
-import useBuilder from '@/hooks/useBuilder';
-import ComponentPalette from '@/components/CommandPallette';
-import type { Component, ComponentType, PageProperties } from '@/types/builder';
-import { Copy } from 'lucide-react';
-import Sidebar from '@/components/Sidebar';
-import TopMenubar from '@/components/Menubar';
-import { useDocumentActions } from '@/hooks/useDocumentActions';
-import { useGlobalKeybinds } from '@/hooks/useGlobalKeybinds';
-import { copyComponent, findComponentAndParent, generateId, pasteComponent, regenerateIds } from '@/utils/utility';
-import { toast } from 'sonner';
-import { createNewDocument, deleteDocument, loadDocument, saveDocument } from '@/data/documentRepository';
-import { useAutoSave } from '@/hooks/useAutoSave';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useBrowserZoom } from '@/hooks/useBrowserZoom';
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Copy } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
+import ComponentPalette from "@/components/CommandPallette";
+import EditorLayout from "@/components/EditorLayout";
+import TopMenubar from "@/components/Menubar";
+import PageTabs from "@/components/PageTabs";
+import PropertiesEditor from "@/components/PropertiesEditor";
+import Sidebar from "@/components/Sidebar";
+import {
+  deleteDocument,
+  fetchDocument,
+  removeDocument,
+  saveDocument,
+  syncDocument,
+} from "@/data/documentRepository";
+import {
+  createEmptyPage,
+  makeUniqueSlug,
+  mergeBuilderIntoPage,
+  pageToBuilder,
+} from "@/domain/siteDocument";
+import { useAutoSave } from "@/hooks/useAutoSave";
+import useBuilder from "@/hooks/useBuilder";
+import { useBrowserZoom } from "@/hooks/useBrowserZoom";
+import { useDocumentActions } from "@/hooks/useDocumentActions";
+import { useGlobalKeybinds } from "@/hooks/useGlobalKeybinds";
+import CanvasRenderer from "@/renderer/CanvasRenderer";
+import type {
+  Component,
+  ComponentType,
+  PageProperties,
+  SiteDocument,
+} from "@/types/builder";
+import {
+  copyComponent,
+  findComponentAndParent,
+  pasteComponent,
+  regenerateIds,
+} from "@/utils/utility";
 
 function Project() {
-    const { projectId } = useParams<{ projectId: string }>();
-    const [projectExists, setProjectExists] = useState<boolean | null>(null); // null = loading
+  const { projectId } = useParams<{ projectId: string }>();
+  const navigate = useNavigate();
+  const [projectExists, setProjectExists] = useState<boolean | null>(null);
+  const [site, setSite] = useState<SiteDocument | null>(null);
+  const [activePageId, setActivePageId] = useState<string | null>(null);
+  const { zoomIn, zoomOut, resetZoom } = useBrowserZoom();
+  const {
+    builder,
+    setBuilder,
+    addComponent: addBuilderComponent,
+    removeComponent: removeBuilderComponent,
+    updateComponent: updateBuilderComponent,
+    updateChildPlacement,
+    updatePageProperties,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    setStyles,
+    moveComponent,
+    renameComponent,
+  } = useBuilder();
 
-    const navigate = useNavigate();
+  const [showPanels, setShowPanels] = useState({
+    sidebar: true,
+    properties: true,
+    topbar: true,
+  });
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
+  const [targetParentIdForNewComponent, setTargetParentIdForNewComponent] = useState<string | null>(null);
+  const [showDebugInfo, setShowDebugInfo] = useState(false);
+  const [copySuccess, setCopySuccess] = useState(false);
 
-    const { zoomIn, zoomOut, resetZoom } = useBrowserZoom();
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    void fetchDocument(projectId)
+      .then(({ document }) => {
+        if (cancelled) return;
+        const firstPage = document.pages[0];
+        setSite(document);
+        setActivePageId(firstPage.id);
+        setBuilder(pageToBuilder(firstPage));
+        setProjectExists(true);
+      })
+      .catch(() => {
+        if (!cancelled) setProjectExists(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, setBuilder]);
 
-    const {
-        builder,
-        setBuilder, // Use this for initialization
-        addComponent: addBuilderComponent,
-        removeComponent: removeBuilderComponent,
-        updateComponent: updateBuilderComponent,
-        updateChildPlacement, // <-- add this
-        updatePageProperties,
-        canUndo,
-        canRedo,
-        undo,
-        redo,
-        setStyles,
-        moveComponent,
-        renameComponent,
-    } = useBuilder();
-
-    // Instantiate the new hook with the builder state and its setter
-    const {
-        saveToLocalStorage,
-        exportAsJson,
-        exportAsHtml,
-        importFromJson,
-    } = useDocumentActions(builder || null, setBuilder);
-
-    const [showPanels, setShowPanels] = useState({
-        sidebar: true,
-        properties: true,
-        topbar: true,
+  // The existing editor remains page-focused; this commits its state into the site model.
+  useEffect(() => {
+    if (!builder || !activePageId || builder.id !== activePageId) return;
+    setSite((current) => {
+      if (!current) return current;
+      const pageIndex = current.pages.findIndex((page) => page.id === activePageId);
+      if (pageIndex < 0) return current;
+      const mergedPage = mergeBuilderIntoPage(current.pages[pageIndex], builder);
+      if (JSON.stringify(mergedPage) === JSON.stringify(current.pages[pageIndex])) {
+        return current;
+      }
+      const pages = [...current.pages];
+      pages[pageIndex] = mergedPage;
+      return { ...current, pages };
     });
+  }, [activePageId, builder]);
 
-    const canvasRef = useRef<HTMLDivElement>(null);
+  const persistSite = useCallback(async (document: SiteDocument) => {
+    saveDocument(document);
+    await syncDocument(document);
+  }, []);
+  const { status, savedAt } = useAutoSave(site, persistSite);
 
-    const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
-    const [targetParentIdForNewComponent, setTargetParentIdForNewComponent] = useState<string | null>(null);
-    const [showDebugInfo, setShowDebugInfo] = useState(false);
-    const [copySuccess, setCopySuccess] = useState(false);
-
-    const handleClearSelection = useCallback(() => {
-        setSelectedComponentId(null);
-        setTargetParentIdForNewComponent(null);
-    }, []);
-
-    const handleDeleteProject = useCallback(() => {
-        if (!projectId) return;
-
-        // Add a confirmation step to prevent accidental deletion
-        const isConfirmed = window.confirm(
-            "Are you sure you want to delete this project? This action cannot be undone."
-        );
-
-        if (isConfirmed) {
-            deleteDocument(projectId);
-            toast.success("Project deleted successfully.");
-            // Navigate the user to the projects list after deletion
-            navigate('/projects');
-        }
-    }, [projectId, navigate]);
-
-    const handleResetPage = useCallback(() => {
-        const newDoc = createNewDocument();
-        setBuilder(newDoc);
-        setSelectedComponentId(null);
-        setTargetParentIdForNewComponent(null);
-        toast.success("Page reset to initial state.");
-    }, [setBuilder]);
-
-    const handleSave = useCallback(() => {
-        if (builder) {
-            saveDocument(builder);
-        }
-    }, [builder]);
-
-
-    useEffect(() => {
-        if (projectId) {
-            const doc = loadDocument(projectId);
-            console.log("Loaded document:", doc);
-            if (doc) {
-                setBuilder(doc);
-                setProjectExists(true);
-            } else {
-                setProjectExists(false);
-            }
-        }
-    }, [projectId, setBuilder]);
-
-    const { status, savedAt } = useAutoSave(builder || null, handleSave);
-
-    const handleSelectComponent = useCallback((id: string) => {
-        setSelectedComponentId(id);
-    }, []);
-
-    /**
-     * Adds a new component, placing it inside a selected container if possible.
-     */
-    const handleAddComponent = useCallback((type: ComponentType, defaultProps = {}) => {
-        if (!builder) return;
-
-        const newComponent: Omit<Component, 'id'> = {
-            type,
-            props: defaultProps,
-            children: type === 'container' ? [] : undefined,
-        };
-
-        let parentId: string | undefined = undefined;
-
-        // Check if a component is selected and if it's a container
-        if (selectedComponentId) {
-            const result = findComponentAndParent(builder.components, selectedComponentId);
-            if (result && result.node.type === 'container') {
-                parentId = result.node.id; // Target the selected container
-            } else if (result && result.parent) {
-                parentId = result.parent.id; // Target the parent of the selected non-container
-            }
-        }
-
-        addBuilderComponent(regenerateIds(newComponent), parentId);
-
-    }, [builder, selectedComponentId, addBuilderComponent]);
-
-
-    // This function can be called by a ContainerElement when it wants to add a child
-    const handleAddComponentRequestToContainer = useCallback((parentId: string) => {
-        setTargetParentIdForNewComponent(parentId);
-        setSelectedComponentId(parentId); // Clear current selection to avoid confusion
-    }, []);
-
-
-    // Find the selected component recursively in the builder tree
-    function findComponentRecursive(component: Component, id: string | null): Component | null {
-        if (!id) return null;
-        if (component.id === id) {
-            return component;
-        }
-        if (component.children) {
-            for (const child of component.children) {
-                const found = findComponentRecursive(child, id);
-                if (found) {
-                    return found;
-                }
-            }
-        }
-        return null;
-    }
-
-    const handleAddPrebuiltComponent = useCallback((prebuilt: Omit<Component, 'id'>) => {
-        const newComponentWithUniqueIds = regenerateIds(prebuilt);
-        // Implement parent targeting logic here if needed
-        addBuilderComponent(newComponentWithUniqueIds);
-    }, [addBuilderComponent]);
-
-    // Use a single recursive search over all root components
-    const selectedComponent = builder?.components
-        .map(comp => findComponentRecursive(comp, selectedComponentId))
-        .find(Boolean) || null;
-
-    // NEW handler to pass to the properties editor for global styles
-    const handleUpdatePageStyles = useCallback((newStyles: React.CSSProperties) => {
-        setStyles(newStyles as { [key: string]: string });
-    }, [setStyles]);
-
-    const handleDuplicateComponent = useCallback(() => {
-        if (!builder || !selectedComponentId) return;
-
-        // 1. Find the component and its parent in the tree
-        const result = findComponentAndParent(builder.components, selectedComponentId);
-        if (!result) return;
-
-        const { node: componentToDuplicate, parent } = result;
-        const parentId = parent ? parent.id : undefined; // If parent is null, it's a root component
-
-        // 2. Create a deep clone with new IDs
-        const newComponent = regenerateIds(componentToDuplicate);
-
-        // 3. Add the new component to the correct parent
-        addBuilderComponent(newComponent, parentId);
-        toast.success(`Duplicated "${newComponent.name || newComponent.type}".`);
-
-    }, [builder, selectedComponentId, addBuilderComponent]);
-
-
-
-    const handleDeleteComponent = useCallback(() => {
-        if (selectedComponentId) {
-            removeBuilderComponent(selectedComponentId);
-            setSelectedComponentId(null);
-        }
-    }, [selectedComponentId, removeBuilderComponent]);
-
-    const handleCutComponent = useCallback(() => {
-        if (selectedComponent) {
-            copyComponent(selectedComponent);
-            removeBuilderComponent(selectedComponent.id);
-            setSelectedComponentId(null);
-        }
-    }, [selectedComponent, removeBuilderComponent]);
-
-
-    useGlobalKeybinds({
-        selectedComponent,
-        newPage: handleResetPage,
-        undo,
-        redo,
-        removeComponent: removeBuilderComponent,
-        save: saveToLocalStorage,
-        addComponent: addBuilderComponent,
-        clearSelection: handleClearSelection,
-        setShowDebugInfo,
-        duplicateComponent: handleDuplicateComponent,
-    });
-
-    const handleCopyComponent = useCallback(() => {
-        if (!selectedComponent) return;
-        copyComponent(selectedComponent);
-    }, [selectedComponent]);
-
-    const handlePasteComponent = useCallback(async () => {
-        const pasted = await pasteComponent();
-        if (pasted) {
-            addBuilderComponent(pasted);
-        } else {
-            toast.error("No valid component found on clipboard.");
-        }
-    }, [addBuilderComponent]);
-
-    const handlePreviewPage = useCallback(() => {
-        navigate(`/preview/${projectId}`);
-    }, [navigate, projectId]);
-
-    if (projectExists === null) {
-        return <div className="flex items-center justify-center h-screen font-sans">Loading project...</div>;
-    }
-
-    if (projectExists === false) {
-        return (
-            <div className="flex flex-col items-center justify-center h-screen font-sans text-center bg-slate-50 p-4">
-                <h1 className="text-3xl font-bold text-slate-800 mb-2">Project Not Found</h1>
-                <p className="text-slate-600 mb-6">The project you are looking for does not exist or has been deleted.</p>
-                <Link
-                    to="/projects"
-                    className="px-6 py-3 bg-blue-600 rounded-lg text-white font-semibold hover:bg-blue-700 transition"
-                >
-                    Go Back to Projects
-                </Link>
-            </div>
-        );
-    }
-
-    if (!builder) {
-        return <div>Loading Builder...</div>;
-    }
-
-
-    console.log("Selected Component:", selectedComponent);
-
-    return (
-        <div className="app-container">
-            <EditorLayout
-                showPanels={showPanels}
-                menubar={<TopMenubar
-                    onZoomIn={zoomIn}
-                    onZoomOut={zoomOut}
-                    onZoomReset={resetZoom}
-                    onPreviewPage={handlePreviewPage}
-                    showPanels={showPanels}
-                    setShowPanels={setShowPanels}
-                    onDuplicate={handleDuplicateComponent}
-                    onCopy={handleCopyComponent}
-                    onPaste={handlePasteComponent}
-                    onCut={handleCutComponent}
-                    onDelete={handleDeleteComponent}
-                    onDeleteProject={handleDeleteProject}
-                    onUndo={undo}
-                    onRedo={redo}
-                    canUndo={canUndo}
-                    onNewPage={handleResetPage}
-                    canRedo={canRedo}
-                    onExportJson={exportAsJson}
-                    onExportHtml={() => {
-                        setSelectedComponentId(null); // Deselect to avoid selection outlines in export
-                        exportAsHtml()
-                    }}
-                    onImport={importFromJson}
-                    onSave={saveToLocalStorage}
-                />}
-                topbar={<ComponentPalette
-                    saveStatus={status}
-                    savedAt={savedAt}
-                    onAddComponent={handleAddComponent}
-                />}
-                sidebar={<Sidebar
-                    components={builder.components}
-                    selectedId={selectedComponentId}
-                    onSelect={handleSelectComponent}
-                    onRemove={removeBuilderComponent}
-                    onAddPrebuilt={handleAddPrebuiltComponent}
-                    onMove={moveComponent}
-                    onRename={renameComponent}
-                />}
-                canvas={
-                    <CanvasRenderer
-                        ref={canvasRef}
-                        components={builder.components}
-                        globalStyles={builder.styles}
-                        onSelectComponent={handleSelectComponent}
-                        selectedComponentId={selectedComponentId}
-                        unselectComponent={() => setSelectedComponentId(null)}
-                        onAddComponentRequestToContainer={handleAddComponentRequestToContainer}
-                        updateChildPlacement={updateChildPlacement}
-                        isEditorMode={true}
-                    />
-                }
-                properties={
-                    <PropertiesEditor
-                        key={selectedComponent?.id || "page-properties"}
-                        component={selectedComponent}
-                        onUpdateComponent={updateBuilderComponent}
-                        onRemoveComponent={removeBuilderComponent}
-                        pageStyles={builder.styles}
-                        onUpdatePageStyles={handleUpdatePageStyles}
-                        pageProperties={{ name: builder.name }}
-                        onUpdatePageProperties={(properties: PageProperties) => {
-                            updatePageProperties({ name: properties.name })
-                        }}
-                        onRenameComponent={renameComponent}
-                    />
-                }
-            />
-            {/* For Debugging */}
-            {showDebugInfo && <pre className="flex flex-col" style={{ position: 'fixed', bottom: 0, left: 0, width: '100%', maxHeight: '150px', overflow: 'auto', background: 'rgba(0,0,0,0.7)', color: 'white', zIndex: 1000, fontSize: '10px', padding: '5px' }}>
-                <button className="flex items-center gap-1 w-full cursor-pointer" onClick={() => {
-                    navigator.clipboard.writeText(JSON.stringify(builder, null, 2));
-                    setCopySuccess(true);
-                    setTimeout(() => setCopySuccess(false), 2000);
-                }}><Copy size={12} />{!copySuccess ? "Copy state" : "Copied!"}</button><br />
-                Selected ID: {selectedComponentId} <br />
-                Target Parent ID: {targetParentIdForNewComponent} <br />
-                Builder State: {JSON.stringify(builder, null, 2)}
-            </pre>}
-        </div >
+  const { saveProject, exportAsJson, exportAsHtml, importFromJson } =
+    useDocumentActions(
+      site,
+      activePageId,
+      setSite,
+      setBuilder,
+      setActivePageId,
     );
+
+  const activePage = site?.pages.find((page) => page.id === activePageId) ?? null;
+
+  const selectPage = useCallback(
+    (pageId: string) => {
+      const page = site?.pages.find((candidate) => candidate.id === pageId);
+      if (!page) return;
+      setActivePageId(page.id);
+      setBuilder(pageToBuilder(page));
+      setSelectedComponentId(null);
+      setTargetParentIdForNewComponent(null);
+    },
+    [setBuilder, site],
+  );
+
+  const addPage = useCallback(() => {
+    if (!site) return;
+    const pageNumber = site.pages.length + 1;
+    const name = `Page ${pageNumber}`;
+    const page = createEmptyPage(
+      name,
+      makeUniqueSlug(name, site.pages),
+    );
+    setSite({ ...site, pages: [...site.pages, page] });
+    setActivePageId(page.id);
+    setBuilder(pageToBuilder(page));
+    setSelectedComponentId(null);
+  }, [setBuilder, site]);
+
+  const removePage = useCallback(
+    (pageId: string) => {
+      if (!site || site.pages.length === 1) return;
+      const page = site.pages.find((candidate) => candidate.id === pageId);
+      if (!page || !window.confirm(`Delete the page “${page.name}”?`)) return;
+      const pages = site.pages.filter((candidate) => candidate.id !== pageId);
+      setSite({ ...site, pages });
+      if (activePageId === pageId) {
+        setActivePageId(pages[0].id);
+        setBuilder(pageToBuilder(pages[0]));
+      }
+    },
+    [activePageId, setBuilder, site],
+  );
+
+  const restoreSite = useCallback(
+    (document: SiteDocument) => {
+      setSite(document);
+      setActivePageId(document.pages[0].id);
+      setBuilder(pageToBuilder(document.pages[0]));
+      setSelectedComponentId(null);
+    },
+    [setBuilder],
+  );
+
+  const handleDeleteProject = useCallback(async () => {
+    if (!projectId || !window.confirm("Delete this project and all remote versions?")) return;
+    try {
+      await removeDocument(projectId);
+    } catch {
+      deleteDocument(projectId);
+      toast.warning("Removed the local copy; the backend was unavailable.");
+    }
+    navigate("/projects");
+  }, [navigate, projectId]);
+
+  const handleSelectComponent = useCallback((id: string) => {
+    setSelectedComponentId(id);
+  }, []);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedComponentId(null);
+    setTargetParentIdForNewComponent(null);
+  }, []);
+
+  const handleAddComponent = useCallback(
+    (type: ComponentType, defaultProps = {}) => {
+      if (!builder) return;
+      const component: Omit<Component, "id"> = {
+        type,
+        props: defaultProps,
+        children: type === "container" ? [] : undefined,
+      };
+      let parentId = targetParentIdForNewComponent ?? undefined;
+      if (!parentId && selectedComponentId) {
+        const result = findComponentAndParent(builder.components, selectedComponentId);
+        if (result?.node.type === "container") parentId = result.node.id;
+        else if (result?.parent) parentId = result.parent.id;
+      }
+      addBuilderComponent(regenerateIds(component), parentId);
+      setTargetParentIdForNewComponent(null);
+    },
+    [addBuilderComponent, builder, selectedComponentId, targetParentIdForNewComponent],
+  );
+
+  const findComponent = (component: Component, id: string | null): Component | null => {
+    if (!id) return null;
+    if (component.id === id) return component;
+    for (const child of component.children ?? []) {
+      const found = findComponent(child, id);
+      if (found) return found;
+    }
+    return null;
+  };
+  const selectedComponent =
+    builder?.components.map((component) => findComponent(component, selectedComponentId)).find(Boolean) ?? null;
+
+  const duplicateComponent = useCallback(() => {
+    if (!builder || !selectedComponentId) return;
+    const result = findComponentAndParent(builder.components, selectedComponentId);
+    if (!result) return;
+    const duplicate = regenerateIds(result.node);
+    addBuilderComponent(duplicate, result.parent?.id);
+    toast.success(`Duplicated “${duplicate.name || duplicate.type}”.`);
+  }, [addBuilderComponent, builder, selectedComponentId]);
+
+  const deleteComponent = useCallback(() => {
+    if (!selectedComponentId) return;
+    removeBuilderComponent(selectedComponentId);
+    setSelectedComponentId(null);
+  }, [removeBuilderComponent, selectedComponentId]);
+
+  const cutComponent = useCallback(() => {
+    if (!selectedComponent) return;
+    copyComponent(selectedComponent);
+    removeBuilderComponent(selectedComponent.id);
+    setSelectedComponentId(null);
+  }, [removeBuilderComponent, selectedComponent]);
+
+  const paste = useCallback(async () => {
+    const component = await pasteComponent();
+    if (component) addBuilderComponent(component);
+    else toast.error("No valid component found on the clipboard.");
+  }, [addBuilderComponent]);
+
+  useGlobalKeybinds({
+    selectedComponent,
+    newPage: addPage,
+    undo,
+    redo,
+    removeComponent: removeBuilderComponent,
+    save: saveProject,
+    addComponent: addBuilderComponent,
+    clearSelection: handleClearSelection,
+    setShowDebugInfo,
+    duplicateComponent,
+  });
+
+  const updatePageMetadata = useCallback(
+    (properties: PageProperties) => {
+      if (!site || !activePage) return;
+      const slug = makeUniqueSlug(
+        properties.slug ?? activePage.slug,
+        site.pages,
+        activePage.id,
+      );
+      setSite({
+        ...site,
+        pages: site.pages.map((page) =>
+          page.id === activePage.id
+            ? {
+                ...page,
+                slug,
+                seo: properties.seo ?? page.seo,
+                responsive: properties.responsive ?? page.responsive,
+              }
+            : page,
+        ),
+      });
+      updatePageProperties({ name: properties.name });
+    },
+    [activePage, site, updatePageProperties],
+  );
+
+  if (projectExists === null) return <div className="flex h-screen items-center justify-center">Loading project…</div>;
+  if (projectExists === false) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center bg-slate-50 p-4 text-center">
+        <h1 className="mb-2 text-3xl font-bold text-slate-800">Project not found</h1>
+        <p className="mb-6 text-slate-600">No remote or cached copy is available.</p>
+        <Link to="/projects" className="rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white">Go to projects</Link>
+      </div>
+    );
+  }
+  if (!builder || !site || !activePage || !activePageId) return <div>Loading builder…</div>;
+
+  return (
+    <div className="app-container">
+      <EditorLayout
+        showPanels={showPanels}
+        menubar={
+          <TopMenubar
+            onZoomIn={zoomIn}
+            onZoomOut={zoomOut}
+            onZoomReset={resetZoom}
+            onPreviewPage={() => navigate(`/preview/${site.id}/${activePage.slug}`)}
+            showPanels={showPanels}
+            setShowPanels={setShowPanels}
+            onDuplicate={duplicateComponent}
+            onCopy={() => selectedComponent && copyComponent(selectedComponent)}
+            onPaste={paste}
+            onCut={cutComponent}
+            onDelete={deleteComponent}
+            onDeleteProject={handleDeleteProject}
+            onUndo={undo}
+            onRedo={redo}
+            canUndo={canUndo}
+            onNewPage={addPage}
+            canRedo={canRedo}
+            onExportJson={exportAsJson}
+            onExportHtml={exportAsHtml}
+            onImport={importFromJson}
+            onSave={saveProject}
+          />
+        }
+        topbar={<ComponentPalette saveStatus={status} savedAt={savedAt} onAddComponent={handleAddComponent} />}
+        sidebar={
+          <Sidebar
+            components={builder.components}
+            selectedId={selectedComponentId}
+            onSelect={handleSelectComponent}
+            onRemove={removeBuilderComponent}
+            onAddPrebuilt={(component) => addBuilderComponent(regenerateIds(component))}
+            onMove={moveComponent}
+            onRename={renameComponent}
+          />
+        }
+        canvas={
+          <div className="flex h-full min-h-0 flex-col">
+            <PageTabs
+              site={site}
+              activePageId={activePageId}
+              onSelect={selectPage}
+              onAdd={addPage}
+              onRemove={removePage}
+              onRestore={restoreSite}
+            />
+            <div className="min-h-0 flex-1">
+              <CanvasRenderer
+                ref={canvasRef}
+                components={builder.components}
+                globalStyles={builder.styles}
+                onSelectComponent={handleSelectComponent}
+                selectedComponentId={selectedComponentId}
+                unselectComponent={() => setSelectedComponentId(null)}
+                onAddComponentRequestToContainer={(id) => {
+                  setTargetParentIdForNewComponent(id);
+                  setSelectedComponentId(id);
+                }}
+                updateChildPlacement={updateChildPlacement}
+                isEditorMode
+              />
+            </div>
+          </div>
+        }
+        properties={
+          <PropertiesEditor
+            key={selectedComponent?.id || activePage.id}
+            component={selectedComponent}
+            onUpdateComponent={updateBuilderComponent}
+            onRemoveComponent={removeBuilderComponent}
+            pageStyles={builder.styles}
+            onUpdatePageStyles={(styles) => setStyles(styles as Record<string, string | number>)}
+            pageProperties={{ name: activePage.name, slug: activePage.slug, seo: activePage.seo, responsive: activePage.responsive }}
+            siteTheme={site.theme}
+            onUpdateTheme={(theme) => setSite({ ...site, theme })}
+            onUpdatePageProperties={updatePageMetadata}
+            onRenameComponent={renameComponent}
+          />
+        }
+      />
+      {showDebugInfo && (
+        <pre className="fixed bottom-0 left-0 z-[1000] max-h-40 w-full overflow-auto bg-black/80 p-2 text-[10px] text-white">
+          <button onClick={() => {
+            void navigator.clipboard.writeText(JSON.stringify(site, null, 2));
+            setCopySuccess(true);
+            setTimeout(() => setCopySuccess(false), 2000);
+          }}><Copy size={12} /> {copySuccess ? "Copied!" : "Copy state"}</button>
+          {JSON.stringify(site, null, 2)}
+        </pre>
+      )}
+    </div>
+  );
 }
 
 export default Project;

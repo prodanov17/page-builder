@@ -1,7 +1,7 @@
 import { type FC, type MouseEvent } from 'react';
-import type { BaseComponentProps, ImageProps } from '@/utils/types';
+import type { BuilderElementProps } from '@/types/builder';
 
-const ImageElement: FC<BaseComponentProps<ImageProps>> = ({ id, props, onSelect, isSelected }) => {
+const ImageElement: FC<BuilderElementProps> = ({ id, props, onSelect, isSelected }) => {
     const style = {
         width: props.width ?? 'auto',
         height: props.height ?? 'auto',
@@ -19,7 +19,7 @@ const ImageElement: FC<BaseComponentProps<ImageProps>> = ({ id, props, onSelect,
 
     const handleClick = (e: MouseEvent) => {
         e.stopPropagation();
-        onSelect(id);
+        onSelect?.(id);
     };
 
     return (

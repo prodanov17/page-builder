@@ -1,7 +1,7 @@
-import { type FC, type MouseEvent } from 'react';
-import type { BaseComponentProps, TextProps } from '@/utils/types';
+import { createElement, type FC, type MouseEvent } from 'react';
+import type { BuilderElementProps } from '@/types/builder';
 
-const TextElement: FC<BaseComponentProps<TextProps>> = ({ id, props, onSelect, isSelected }) => {
+const TextElement: FC<BuilderElementProps> = ({ id, props, onSelect, isSelected }) => {
     const style = {
         fontSize: props.fontSize || '16px',
         color: props.color || '#333333',
@@ -24,13 +24,13 @@ const TextElement: FC<BaseComponentProps<TextProps>> = ({ id, props, onSelect, i
 
     const handleClick = (e: MouseEvent) => {
         e.stopPropagation();
-        onSelect(id);
+        onSelect?.(id);
     };
 
-    return (
-        <div style={style} onClick={handleClick} className={`${isSelected && "rounded-lg"}`}>
-            {props.content || 'Text Element. Click to edit.'}
-        </div>
+    return createElement(
+        props.semanticTag ?? 'p',
+        { style, onClick: handleClick, className: isSelected ? 'rounded-lg' : undefined },
+        props.content || 'Text Element. Click to edit.',
     );
 };
 

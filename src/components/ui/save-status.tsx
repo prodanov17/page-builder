@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Loader2, Check, Save as SaveIcon } from "lucide-react";
+import { AlertCircle, Loader2, Check, Save as SaveIcon } from "lucide-react";
 import type { SaveStatus } from "@/hooks/useAutoSave";
 
 export interface SaveStatusBarProps {
@@ -42,7 +42,7 @@ export default function SaveStatusBar({
         >
             {/* Icon */}
             <div className="flex items-center gap-2">
-                {saveStatus === "waiting" && (
+                {(saveStatus === "waiting" || saveStatus === "saving") && (
                     <Loader2 className="w-4 h-4 animate-spin text-blue-600" aria-hidden />
                 )}
 
@@ -53,11 +53,15 @@ export default function SaveStatusBar({
                 {saveStatus === "idle" && (
                     <SaveIcon className="w-4 h-4 text-slate-400" aria-hidden />
                 )}
+
+                {saveStatus === "error" && (
+                    <AlertCircle className="w-4 h-4 text-red-600" aria-hidden />
+                )}
             </div>
 
             {/* Text */}
             <div className="flex flex-col">
-                {saveStatus === "waiting" && (
+                {(saveStatus === "waiting" || saveStatus === "saving") && (
                     <div className="text-blue-600 font-medium">Saving...</div>
                 )}
 
@@ -77,6 +81,10 @@ export default function SaveStatusBar({
                             <span className="text-xs text-slate-400">last saved {timestamp} ago</span>
                         )}
                     </div>
+                )}
+
+                {saveStatus === "error" && (
+                    <div className="font-medium text-red-600">Save failed</div>
                 )}
             </div>
 
